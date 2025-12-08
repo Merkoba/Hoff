@@ -605,6 +605,7 @@ App.bump_task = (el) => {
   App.save_tasks()
 }
 
+// Scroll the textarea to the top
 App.scroll_to_top = (text) => {
   text.selectionStart = 0
   text.selectionEnd = 0
