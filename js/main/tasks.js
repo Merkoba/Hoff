@@ -70,7 +70,7 @@ App.create_task_element = (task) => {
   bottom.append(check)
 
   //
-  let text = DOM.create(`input`, `task_text`)
+  let text = DOM.create(`textarea`, `task_text`)
   text.type = `text`
   text.value = task.text
   text.placeholder = `Write something here`
@@ -84,6 +84,7 @@ App.create_task_element = (task) => {
   })
 
   bottom.append(text)
+  App.scroll_to_top(text)
   let buttons = DOM.create(`div`, `task_buttons`)
 
   //
@@ -602,4 +603,10 @@ App.bump_task = (el) => {
   App.update()
   App.update_title()
   App.save_tasks()
+}
+
+App.scroll_to_top = (text) => {
+  text.selectionStart = 0
+  text.selectionEnd = 0
+  text.scrollTop = 0
 }
