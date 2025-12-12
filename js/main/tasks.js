@@ -73,6 +73,7 @@ App.create_task_element = (task) => {
   let text = DOM.create(`textarea`, `task_text`)
   text.type = `text`
   text.value = task.text
+  text.rows = 1
   text.placeholder = `Write something here`
 
   DOM.ev(text, `blur`, () => {

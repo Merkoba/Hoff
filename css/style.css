@@ -112,8 +112,6 @@ body, html {
 .task_text {
   min-width: 28rem;
   max-width: 28rem;
-  min-height: 23px;
-  height: 23px;
 }
 
 .task_buttons {
