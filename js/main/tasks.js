@@ -65,6 +65,7 @@ App.create_task_element = (task) => {
     App.sort_tasks()
     App.reorder_tasks()
     App.save_tasks()
+    info.textContent = `Just Now`
   })
 
   bottom.append(check)
@@ -570,7 +571,7 @@ App.start_update = () => {
 
   setInterval(() => {
     App.update()
-  }, App.MINUTE)
+  }, App.SECOND * 20)
 }
 
 // Do the update action
