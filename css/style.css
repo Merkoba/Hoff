@@ -126,7 +126,7 @@ body, html {
   width: 1.8rem;
   height: 1.6rem;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: center;
   outline: 2px solid var(--close_color_1);
   color: var(--close_color_1);
