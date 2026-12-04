@@ -2,6 +2,7 @@
   "name": "hoff",
   "version": "1.2.0",
   "description": "simple todo list",
+  "license": "GPL-3.0-or-later",
   "main": "eslint.config.js",
   "author": "madprops",
 	"scripts": {

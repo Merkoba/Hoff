@@ -27,6 +27,8 @@ App.create_popup = (args) => {
   p.element = popup
 
   p.show = () => {
+    App.hide_all_popups()
+
     if (args.setup && !p.setup) {
       args.setup()
       p.setup = true
@@ -91,11 +93,17 @@ App.show_dialog = (message, buttons) => {
   for (let button of buttons) {
     let btn = DOM.create(`div`, `button`)
     btn.textContent = button[0]
+    let disabled = Boolean(button[3])
 
-    DOM.ev(btn, `click`, () => {
-      App.hide_popup(`dialog`)
-      button[1]()
-    })
+    if (disabled) {
+      btn.classList.add(`disabled`)
+    }
+    else {
+      DOM.ev(btn, `click`, () => {
+        App.hide_popup(`dialog`)
+        button[1]()
+      })
+    }
 
     if (button[2]) {
       btn.classList.add(`button_2`)

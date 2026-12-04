@@ -17,25 +17,23 @@ App.setup_mouse = () => {
   let container = DOM.el(`#tasks`)
 
   DOM.ev(container, `click`, (e) => {
-    if (e.target.closest(`.task`)) {
-      let el = e.target.closest(`.task`)
-      let id = el.dataset.id
+    let el = e.target.closest(`.task`)
 
-      if (e.target.closest(`.task_check`)) {
-        App.toggle_check(e, id)
-      }
-      else if (e.target.closest(`.task_remove`)) {
-        App.remove_task(el)
-        App.check_first()
-      }
-      else if (e.target.closest(`.task_bump`)) {
-        App.bump_task(el)
-      }
+    if (!el) {
+      return
+    }
+
+    if (e.target.closest(`.task_remove`)) {
+      App.remove_task(el)
+      App.check_first()
+    }
+    else if (e.target.closest(`.task_bump`)) {
+      App.bump_task(el)
     }
   })
 }
 
-// Setup keyboard events
+// Setup keyboard and window events
 App.setup_keyboard = () => {
   App.filter = App.create_debouncer(() => {
     App.do_filter()
@@ -43,33 +41,69 @@ App.setup_keyboard = () => {
 
   App.on_input = App.create_debouncer((input) => {
     App.do_on_input(input)
-  }, 500)
+  }, 400)
+
+  let on_resize = App.create_debouncer(() => {
+    App.resize_all_inputs()
+  }, 120)
+
+  DOM.ev(window, `resize`, () => {
+    on_resize()
+  })
+
+  DOM.ev(window, `beforeunload`, () => {
+    App.flush_active_input()
+  })
+
+  let filter_el = DOM.el(`#filter`)
+
+  DOM.ev(filter_el, `input`, () => {
+    App.filter()
+  })
 
   DOM.ev(document, `keydown`, (e) => {
-    App.check_focus()
+    if (App.popup_open) {
+      if (e.key === `Escape`) {
+        App.hide_all_popups()
+        e.preventDefault()
+      }
+
+      return
+    }
+
+    let has_modifier = e.ctrlKey || e.metaKey || e.altKey
 
     if (e.key === `Enter`) {
-      App.add_task()
-      e.preventDefault()
+      if (App.filter_focused()) {
+        App.focus_first()
+        e.preventDefault()
+      }
+      else if (e.shiftKey && App.input_focused()) {
+        // Allow Shift+Enter to insert a newline inside a task textarea
+      }
+      else if (!has_modifier) {
+        App.add_task()
+        e.preventDefault()
+      }
     }
     else if (e.key === `Escape`) {
-      if (App.popup_open) {
-        App.hide_all_popups()
-      }
-      else if (App.filter_focused()) {
+      if (App.filter_focused() || (filter_el.value !== ``)) {
         App.clear_filter()
+        App.focus_first()
+        e.preventDefault()
       }
-
-      e.preventDefault()
     }
-
     else if (e.key === `ArrowUp`) {
-      App.move_input(`up`)
-      e.preventDefault()
+      if (!App.input_focused() || App.is_cursor_on_edge_line(document.activeElement, `up`)) {
+        App.move_input(`up`)
+        e.preventDefault()
+      }
     }
     else if (e.key === `ArrowDown`) {
-      App.move_input(`down`)
-      e.preventDefault()
+      if (!App.input_focused() || App.is_cursor_on_edge_line(document.activeElement, `down`)) {
+        App.move_input(`down`)
+        e.preventDefault()
+      }
     }
     else if (e.key === `Tab`) {
       if (e.shiftKey) {
@@ -81,8 +115,13 @@ App.setup_keyboard = () => {
 
       e.preventDefault()
     }
-    else if (App.filter_focused()) {
-      App.filter()
+    else if (!has_modifier && (e.key.length === 1)) {
+      let active = document.activeElement
+      let on_check = active && active.classList && active.classList.contains(`task_check`)
+
+      if (!on_check) {
+        App.check_focus()
+      }
     }
   })
 }

@@ -22,27 +22,35 @@ App.create_debouncer = (func, delay) => {
 
 // Get local storage object
 App.get_local_storage = (ls_name) => {
-  let obj
+  try {
+    let raw = localStorage.getItem(ls_name)
 
-  if (localStorage[ls_name]) {
+    if (!raw) {
+      return null
+    }
+
+    return JSON.parse(raw)
+  }
+  catch (err) {
     try {
-      obj = JSON.parse(localStorage.getItem(ls_name))
-    }
-    catch (err) {
       localStorage.removeItem(ls_name)
-      obj = null
     }
-  }
-  else {
-    obj = null
-  }
+    catch (remove_err) {
+      return null
+    }
 
-  return obj
+    return null
+  }
 }
 
 // Save local storage object
 App.save_local_storage = (ls_name, obj) => {
-  localStorage.setItem(ls_name, JSON.stringify(obj))
+  try {
+    localStorage.setItem(ls_name, JSON.stringify(obj))
+  }
+  catch (err) {
+    // Ignore storage quota or access errors
+  }
 }
 
 // Get a nice date string
@@ -58,52 +66,62 @@ App.info = (s) => {
 
 // Get a timeago string
 App.timeago = (date) => {
-  let diff = Date.now() - date
-  let decimals = true
-
-  let n = 0
-  let m = ``
+  let diff = Math.max(0, Date.now() - date)
 
   if (diff < App.MINUTE) {
-    n = diff / App.SECOND
-    m = [`second`, `seconds`]
-    decimals = false
-  }
-  else if (diff < App.HOUR) {
-    n = diff / App.MINUTE
-    m = [`minute`, `minutes`]
-    decimals = false
-  }
-  else if ((diff >= App.HOUR) && (diff < App.DAY)) {
-    n = diff / App.HOUR
-    m = [`hour`, `hours`]
-  }
-  else if ((diff >= App.DAY) && (diff < App.MONTH)) {
-    n = diff / App.DAY
-    m = [`day`, `days`]
-  }
-  else if ((diff >= App.MONTH) && (diff < App.YEAR)) {
-    n = diff / App.MONTH
-    m = [`month`, `months`]
-  }
-  else if (diff >= App.YEAR) {
-    n = diff / App.YEAR
-    m = [`year`, `years`]
-  }
-
-  if (decimals) {
-    n = App.round(n, 1)
-  }
-  else {
-    n = Math.round(n)
-  }
-
-  let w = App.plural(n, m[0], m[1])
-
-  if (w.startsWith(`second`)) {
     return `Just Now`
   }
 
+  let n = 0
+  let m = [`minute`, `minutes`]
+
+  if (diff < App.HOUR) {
+    n = Math.round(diff / App.MINUTE)
+
+    if (n >= 60) {
+      n = 1
+      m = [`hour`, `hours`]
+    }
+  }
+  else if (diff < App.DAY) {
+    n = App.round(diff / App.HOUR, 1)
+
+    if (n >= 24) {
+      n = 1
+      m = [`day`, `days`]
+    }
+    else {
+      m = [`hour`, `hours`]
+    }
+  }
+  else if (diff < App.MONTH) {
+    n = App.round(diff / App.DAY, 1)
+
+    if (n >= 30) {
+      n = 1
+      m = [`month`, `months`]
+    }
+    else {
+      m = [`day`, `days`]
+    }
+  }
+  else if (diff < App.YEAR) {
+    n = App.round(diff / App.MONTH, 1)
+
+    if (n >= 12) {
+      n = 1
+      m = [`year`, `years`]
+    }
+    else {
+      m = [`month`, `months`]
+    }
+  }
+  else {
+    n = App.round(diff / App.YEAR, 1)
+    m = [`year`, `years`]
+  }
+
+  let w = App.plural(n, m[0], m[1])
   return `${n} ${w} ago`
 }
 

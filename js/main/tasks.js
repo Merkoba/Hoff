@@ -4,7 +4,7 @@ App.name = `Hoff`
 // Program starts here
 App.init = () => {
   App.first_check = true
-  App.tasks = App.get_local_storage(App.ls_tasks) || []
+  App.tasks = App.load_tasks()
   App.setup_backup()
   App.setup_mouse()
   App.setup_keyboard()
@@ -14,12 +14,77 @@ App.init = () => {
   App.update_title()
 }
 
-// Focus first input
-App.focus_first = () => {
-  let el = DOM.els(`.task`)[0]
+// Load and sanitize tasks from local storage
+App.load_tasks = () => {
+  let saved = App.get_local_storage(App.ls_tasks)
 
-  if (el) {
-    App.focus_input(el)
+  if (!Array.isArray(saved)) {
+    return []
+  }
+
+  let tasks = []
+  let seen = new Set()
+
+  for (let item of saved) {
+    if (!item || (typeof item !== `object`)) {
+      continue
+    }
+
+    let id = (typeof item.id === `string`) && item.id ? item.id : App.make_task_id()
+
+    if (seen.has(id)) {
+      id = App.make_task_id()
+    }
+
+    seen.add(id)
+    let text = typeof item.text === `string` ? item.text : ``
+    let date = Number.isFinite(item.date) ? item.date : Date.now()
+    let done = Boolean(item.done)
+
+    tasks.push({
+      id,
+      text,
+      date,
+      done,
+    })
+  }
+
+  return tasks
+}
+
+// Create a unique task id
+App.make_task_id = (date = Date.now()) => {
+  return `${date}_${App.get_random_string(5)}`
+}
+
+// Return a clean serializable clone of a task list
+App.clone_tasks = (tasks) => {
+  return tasks.map(task => ({
+    id: task.id,
+    text: task.text,
+    date: task.date,
+    done: Boolean(task.done),
+  }))
+}
+
+// Get visible task text inputs
+App.get_visible_task_inputs = () => {
+  return DOM.els(`.task:not(.hidden) .task_text`)
+}
+
+// Focus first visible input, or filter if none are visible
+App.focus_first = () => {
+  let inputs = App.get_visible_task_inputs()
+
+  if (inputs[0]) {
+    inputs[0].focus()
+    return
+  }
+
+  let filter = DOM.el(`#filter`)
+
+  if (filter) {
+    filter.focus()
   }
 }
 
@@ -34,47 +99,46 @@ App.show_tasks = () => {
     if (task) {
       let el = App.create_task_element(task)
       container.append(el)
+      App.auto_resize(DOM.el(`.task_text`, el))
       App.check_important(task)
     }
   }
 
+  App.do_filter()
   App.check_first()
 }
 
 // Create a task's element
 App.create_task_element = (task) => {
   let el = DOM.create(`div`, `task`, `task_id_${task.id}`)
+
+  if (task.done) {
+    el.classList.add(`done`)
+  }
+
   let top = DOM.create(`div`, `task_top`)
   let bottom = DOM.create(`div`, `task_bottom`)
 
-  //
   let info = DOM.create(`div`, `task_info`)
   App.set_info(info, task)
   top.append(info)
   el.append(top)
 
-  //
   let check = DOM.create(`input`, `task_check`)
-  check.title = `Mark as done`
+  check.title = task.done ? `Mark as active` : `Mark as done`
   check.type = `checkbox`
-  check.checked = task.done
+  check.checked = Boolean(task.done)
 
   DOM.ev(check, `change`, () => {
-    App.update_date(task)
-    App.update_title()
-    App.sort_tasks()
-    App.reorder_tasks()
-    App.save_tasks()
-    info.textContent = `Just Now`
+    App.toggle_check(task, check.checked)
   })
 
   bottom.append(check)
 
-  //
   let text = DOM.create(`textarea`, `task_text`)
-  text.type = `text`
   text.value = task.text
   text.rows = 1
+  text.spellcheck = false
   text.placeholder = `Write something here`
 
   DOM.ev(text, `blur`, () => {
@@ -82,6 +146,7 @@ App.create_task_element = (task) => {
   })
 
   DOM.ev(text, `input`, () => {
+    App.auto_resize(text)
     App.on_input(text)
   })
 
@@ -89,9 +154,8 @@ App.create_task_element = (task) => {
   App.scroll_to_top(text)
   let buttons = DOM.create(`div`, `task_buttons`)
 
-  //
   let remove = DOM.create(`div`, `task_remove task_button action`)
-  remove.textContent = `x`
+  remove.textContent = `×`
   remove.title = `Remove Task`
   buttons.append(remove)
 
@@ -107,6 +171,27 @@ App.create_task_element = (task) => {
   return el
 }
 
+// Auto-resize a task textarea to fit its content
+App.auto_resize = (text) => {
+  if (!text) {
+    return
+  }
+
+  text.style.height = `auto`
+
+  if (text.scrollHeight > 0) {
+    let border_height = text.offsetHeight - text.clientHeight
+    text.style.height = `${text.scrollHeight + border_height}px`
+  }
+}
+
+// Resize all visible task textareas (e.g. on viewport resize)
+App.resize_all_inputs = () => {
+  for (let text of App.get_visible_task_inputs()) {
+    App.auto_resize(text)
+  }
+}
+
 // Prepend a task in the container
 App.prepend_task = (task) => {
   if (!task) {
@@ -116,30 +201,44 @@ App.prepend_task = (task) => {
   let container = DOM.el(`#tasks`)
   let el = App.create_task_element(task)
   container.prepend(el)
-  el.focus()
+  App.auto_resize(DOM.el(`.task_text`, el))
+  App.check_important(task)
   App.focus_input(el)
 }
 
 // Focus an element's input
 App.focus_input = (el) => {
-  DOM.el(`.task_text`, el).focus()
+  let input = DOM.el(`.task_text`, el)
+
+  if (input) {
+    input.focus()
+  }
+}
+
+// Flush pending unsaved changes in the currently focused textarea
+App.flush_active_input = () => {
+  let input = App.get_focused_input()
+
+  if (input) {
+    App.update_input(input, false)
+  }
 }
 
 // Add a new task
-App.add_task = (text = ``) => {
-  let d = Date.now()
-  let s = App.get_random_string(5)
-  let id = `${d}_${s}`
+App.add_task = (text = ``, date = Date.now()) => {
+  App.flush_active_input()
+  let id = App.make_task_id(date)
 
   let task = {
     id,
     text,
-    date: d,
+    date,
     done: false,
   }
 
   App.tasks.push(task)
   App.prepend_task(task)
+  App.update_empty_filter()
   App.update_title()
   App.save_tasks()
 }
@@ -153,38 +252,35 @@ App.get_task_by_id = (id) => {
   }
 }
 
-// Get a task by id
-App.get_task_element_by_id = (id) => {
-  for (let el of DOM.els(`.task`)) {
-    if (id === el.dataset.id) {
-      return el
-    }
-  }
-}
-
-// Save tasks to local storage
+// Save tasks to local storage without DOM references
 App.save_tasks = () => {
-  App.save_local_storage(App.ls_tasks, App.tasks)
+  App.save_local_storage(App.ls_tasks, App.clone_tasks(App.tasks))
 }
 
 // Show remove tasks dialog
 App.remove_tasks_dialog = () => {
+  App.flush_active_input()
+  let done_count = App.get_done_tasks().length
+  let active_count = App.get_active_tasks().length
+  let empty_count = App.get_empty_tasks().length
+  let all_count = App.tasks.length
+
   let buttons = [
     [`Undo`, () => {
       App.undo_remove()
-    }, false],
-    [`Done`, () => {
+    }, true, !App.tasks_backup],
+    [`Done (${done_count})`, () => {
       App.remove_done_tasks()
-    }, false],
-    [`Active`, () => {
+    }, false, done_count === 0],
+    [`Active (${active_count})`, () => {
       App.remove_active_tasks()
-    }, false],
-    [`Empty`, () => {
+    }, false, active_count === 0],
+    [`Empty (${empty_count})`, () => {
       App.remove_empty_tasks()
-    }, false],
-    [`All`, () => {
+    }, false, empty_count === 0],
+    [`All (${all_count})`, () => {
       App.remove_all_tasks()
-    }, false],
+    }, false, all_count === 0],
   ]
 
   App.show_dialog(`Remove Tasks`, buttons)
@@ -237,14 +333,12 @@ App.do_tasks_remove = (tasks) => {
 App.get_random_int = (min, max, exclude = undefined) => {
   let num = Math.floor(Math.random() * (max - min + 1) + min)
 
-  if (exclude !== undefined) {
-    if (num === exclude) {
-      if (num + 1 <= max) {
-        num = num + 1
-      }
-      else if (num - 1 >= min) {
-        num = num - 1
-      }
+  if ((exclude !== undefined) && (num === exclude)) {
+    if (num + 1 <= max) {
+      num = num + 1
+    }
+    else if (num - 1 >= min) {
+      num = num - 1
     }
   }
 
@@ -254,7 +348,6 @@ App.get_random_int = (min, max, exclude = undefined) => {
 // Get a random string of a certain length
 App.get_random_string = (n) => {
   let text = ``
-
   let possible = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789`
 
   for (let i = 0; i < n; i++) {
@@ -266,10 +359,12 @@ App.get_random_string = (n) => {
 
 // Remove a task
 App.remove_task = (el) => {
+  App.flush_active_input()
   App.backup_tasks()
   let id = el.dataset.id
   App.tasks = App.tasks.filter(x => x.id !== id)
   el.remove()
+  App.update_empty_filter()
   App.update_title()
   App.save_tasks()
 }
@@ -315,39 +410,34 @@ App.get_active_tasks = () => {
 
 // Check if a task is active
 App.task_is_active = (task) => {
-  return !task.done && task.text.trim()
+  return !task.done && Boolean(task.text.trim())
 }
 
 // Show some information
 App.show_info = () => {
-  let s = ``
-  s += `This is a simple TODO list.\n`
-  s += `Tasks are saved in local storage.\n`
-  s += `No network requests are made.`
-  App.show_alert(s)
-}
+  let lines = [
+    `${App.name} — Simple Offline TODO List`,
+    ``,
+    `• Tasks are saved locally in your browser (no network requests).`,
+    `• End a task with "!" to highlight it as important.`,
+    `• Hover a task's timestamp to see its exact date.`,
+    ``,
+    `Shortcuts`,
+    `• Enter — Add a new task`,
+    `• Shift + Enter — Insert a new line`,
+    `• ↑ / ↓ or Tab — Move between inputs`,
+    `• Escape — Clear filter or close dialogs`,
+  ]
 
-// Clear input or remove task if empty
-App.clear_input = () => {
-  let input = App.get_focused_input()
-
-  if (input) {
-    if (input.value) {
-      input.value = ``
-    }
-    else if (App.tasks.length > 1) {
-      App.remove_task(input.closest(`.task`))
-      App.focus_first()
-    }
-  }
+  App.show_alert(lines.join(`\n`))
 }
 
 // Get input that is focused
 App.get_focused_input = () => {
-  for (let input of DOM.els(`.task_text`)) {
-    if (input === document.activeElement) {
-      return input
-    }
+  let active = document.activeElement
+
+  if (active && active.classList && active.classList.contains(`task_text`)) {
+    return active
   }
 }
 
@@ -356,11 +446,12 @@ App.get_focused_input = () => {
 App.check_first = () => {
   if (App.tasks.length === 0) {
     if (App.first_check) {
-      App.add_task(`You can also use the filter`)
-      App.add_task(`Meant for shortform keywords`)
-      App.add_task(`Add and remove tasks anytime`)
-      App.add_task(`Check the buttons above`)
-      App.add_task(`Welcome to ${App.name}`)
+      let now = Date.now()
+      App.add_task(`You can also use the filter`, now - 4)
+      App.add_task(`Meant for shortform keywords`, now - 3)
+      App.add_task(`Add and remove tasks anytime`, now - 2)
+      App.add_task(`Check the buttons above`, now - 1)
+      App.add_task(`Welcome to ${App.name}`, now)
     }
     else {
       App.add_task()
@@ -371,14 +462,39 @@ App.check_first = () => {
   App.focus_first()
 }
 
-// Check if first task is empty
-App.first_task_empty = () => {
-  return App.tasks[0].text === ``
+// Check if cursor is on the top or bottom line of a textarea
+App.is_cursor_on_edge_line = (textarea, direction) => {
+  let style = window.getComputedStyle(textarea)
+  let line_height = parseFloat(style.lineHeight) || 24
+  let padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+  let single_line = (textarea.scrollHeight - padding) <= (line_height * 1.5)
+
+  if (single_line) {
+    return true
+  }
+
+  let value = textarea.value
+  let start = textarea.selectionStart
+  let end = textarea.selectionEnd
+
+  if (direction === `up`) {
+    if (!value.includes(`\n`)) {
+      return start === 0
+    }
+
+    return !value.slice(0, start).includes(`\n`)
+  }
+
+  if (!value.includes(`\n`)) {
+    return end === value.length
+  }
+
+  return !value.slice(end).includes(`\n`)
 }
 
-// Move up or down to the next input
+// Move up or down to the next visible input
 App.move_input = (direction) => {
-  let items = [DOM.el(`#filter`)].concat(DOM.els(`.task_text`))
+  let items = [DOM.el(`#filter`)].concat(App.get_visible_task_inputs())
   let waypoint = false
 
   if (direction === `up`) {
@@ -395,6 +511,10 @@ App.move_input = (direction) => {
       waypoint = true
     }
   }
+
+  if (!waypoint && (items.length > 0)) {
+    App.focus_first()
+  }
 }
 
 // If no input focused then focus the first one
@@ -407,6 +527,7 @@ App.check_focus = () => {
 // On input blur
 App.on_blur = (el) => {
   App.update_input(el, true)
+  App.auto_resize(el)
 }
 
 // On input event
@@ -422,14 +543,20 @@ App.update_input = (el, reflect = false) => {
     el.value = value
   }
 
-  let id = el.closest(`.task`).dataset.id
+  let task_el = el.closest(`.task`)
+
+  if (!task_el) {
+    return
+  }
+
+  let id = task_el.dataset.id
   let task = App.get_task_by_id(id)
 
   if (task && (task.text.trim() !== value)) {
     task.text = value
     App.update_date(task)
     App.update_title()
-    let info = DOM.el(`.task_info`, el.closest(`.task`))
+    let info = DOM.el(`.task_info`, task_el)
     App.set_info(info, task)
     App.check_important(task)
     App.save_tasks()
@@ -438,7 +565,8 @@ App.update_input = (el, reflect = false) => {
 
 // Check if a task input is focused
 App.input_focused = () => {
-  return document.activeElement.classList.contains(`task_text`)
+  let active = document.activeElement
+  return Boolean(active && active.classList && active.classList.contains(`task_text`))
 }
 
 // Check if filter is focused
@@ -446,24 +574,51 @@ App.filter_focused = () => {
   return document.activeElement === DOM.el(`#filter`)
 }
 
+// Update visibility of empty filter state message
+App.update_empty_filter = () => {
+  let empty_el = DOM.el(`#empty_filter`)
+
+  if (!empty_el) {
+    return
+  }
+
+  let filter_value = DOM.el(`#filter`).value.trim()
+  let visible = App.get_visible_task_inputs().length
+
+  if (filter_value && (visible === 0)) {
+    empty_el.classList.remove(`hidden`)
+  }
+  else {
+    empty_el.classList.add(`hidden`)
+  }
+}
+
 // Filter tasks
 App.do_filter = () => {
   let value = DOM.el(`#filter`).value.trim().toLowerCase()
-  let words = value.split(` `).filter(x => x !== ``)
+  let words = value.split(/\s+/).filter(x => x !== ``)
 
   for (let task of App.tasks) {
-    let el = DOM.el(`#task_id_${task.id}`)
+    let el = task.element || DOM.el(`#task_id_${task.id}`)
+
+    if (!el) {
+      continue
+    }
+
     let text = task.text.toLowerCase()
     let info = DOM.el(`.task_info`, el).textContent.toLowerCase()
     let match = words.every(x => text.includes(x) || info.includes(x))
 
     if (match) {
       el.classList.remove(`hidden`)
+      App.auto_resize(DOM.el(`.task_text`, el))
     }
     else {
       el.classList.add(`hidden`)
     }
   }
+
+  App.update_empty_filter()
 }
 
 // Clear the filter
@@ -472,61 +627,103 @@ App.clear_filter = () => {
   App.do_filter()
 }
 
-// Set a task's header info
+// Set a task's header info and exact-date hover tooltip
 App.set_info = (el, task) => {
+  if (!el) {
+    return
+  }
+
   if (task.text) {
     el.textContent = App.timeago(task.date)
+    el.title = App.nice_date(task.date)
   }
   else {
     el.textContent = `Empty Task`
+    el.title = ``
   }
 }
 
 // Toggle done checkbox
-App.toggle_check = (e, id) => {
-  let check = e.target.closest(`.task_check`)
-  let task = App.get_task_by_id(id)
-  task.done = check.checked
+App.toggle_check = (task, done) => {
+  if (!task) {
+    return
+  }
+
+  let el = task.element || DOM.el(`#task_id_${task.id}`)
+
+  if (el) {
+    let text = DOM.el(`.task_text`, el)
+
+    if (text) {
+      App.update_input(text, true)
+    }
+  }
+
+  task.done = Boolean(done)
+
+  if (el) {
+    el.classList.toggle(`done`, task.done)
+    let check = DOM.el(`.task_check`, el)
+
+    if (check) {
+      check.title = task.done ? `Mark as active` : `Mark as done`
+    }
+  }
+
+  App.update_date(task)
+  App.check_important(task)
+  App.update_title()
+  App.sort_tasks()
+  App.reorder_tasks()
+
+  if (el) {
+    App.set_info(DOM.el(`.task_info`, el), task)
+  }
+
   App.save_tasks()
 }
 
-// Sort tags based on state and date
+// Sort tasks based on done state and date
 App.sort_tasks = () => {
   App.tasks.sort((a, b) => {
-    if (b.done === a.done) {
-      return b.date > a.date ? -1 : 1
+    if (Boolean(b.done) === Boolean(a.done)) {
+      return a.date - b.date
     }
 
-    return b.done - a.done
+    return Number(b.done) - Number(a.done)
   })
 }
 
-// Reorder tasks
+// Reorder task elements to match App.tasks
 App.reorder_tasks = () => {
   let fragment = document.createDocumentFragment()
 
   for (let task of App.tasks.slice(0).reverse()) {
-    fragment.appendChild(task.element)
+    let el = task.element || DOM.el(`#task_id_${task.id}`)
+
+    if (el) {
+      fragment.appendChild(el)
+    }
   }
 
   DOM.el(`#tasks`).appendChild(fragment)
 }
 
-// Setup backup
+// Setup backup debounce lock
 App.setup_backup = () => {
   App.lock_backup = App.create_debouncer(() => {
     App.backup_locked = false
   }, 1234)
 }
 
-// Backup tasks
+// Backup tasks as deep clones so Undo restores exact snapshot
 App.backup_tasks = () => {
   if (App.backup_locked) {
     App.lock_backup()
     return
   }
 
-  App.tasks_backup = App.tasks.slice(0)
+  App.tasks_backup = App.clone_tasks(App.tasks)
   App.backup_locked = true
   App.lock_backup()
 }
@@ -534,7 +731,7 @@ App.backup_tasks = () => {
 // Restore tasks from backup
 App.undo_remove = () => {
   if (App.tasks_backup) {
-    App.tasks = App.tasks_backup.slice(0)
+    App.tasks = App.clone_tasks(App.tasks_backup)
     App.tasks_backup = undefined
     App.save_tasks()
     App.show_tasks()
@@ -542,20 +739,21 @@ App.undo_remove = () => {
   }
 }
 
-// Check if a task is important
+// Check if a task is important (ends with "!" while active)
 App.check_important = (task) => {
-  let important = false
-  let text = DOM.el(`.task_text`, DOM.el(`#task_id_${task.id}`))
+  let el = task.element || DOM.el(`#task_id_${task.id}`)
 
-  if (!task.done) {
-    if (text.value.trim().endsWith(`!`)) {
-      let check = DOM.el(`.task_check`, DOM.el(`#task_id_${task.id}`))
-
-      if (!check.checked) {
-        important = true
-      }
-    }
+  if (!el) {
+    return
   }
+
+  let text = DOM.el(`.task_text`, el)
+
+  if (!text) {
+    return
+  }
+
+  let important = !task.done && text.value.trim().endsWith(`!`)
 
   if (important) {
     text.classList.add(`important`)
@@ -565,7 +763,7 @@ App.check_important = (task) => {
   }
 }
 
-// Start the update loop
+// Start the periodic timestamp update loop
 App.start_update = () => {
   App.update()
 
@@ -574,15 +772,19 @@ App.start_update = () => {
   }, App.SECOND * 20)
 }
 
-// Do the update action
+// Refresh relative timestamps for all tasks
 App.update = () => {
   for (let task of App.tasks) {
-    let info = DOM.el(`.task_info`, DOM.el(`#task_id_${task.id}`))
-    App.set_info(info, task)
+    let el = task.element || DOM.el(`#task_id_${task.id}`)
+
+    if (el) {
+      let info = DOM.el(`.task_info`, el)
+      App.set_info(info, task)
+    }
   }
 }
 
-// Update the document title
+// Update the document title with active task count
 App.update_title = () => {
   let pending = App.tasks.filter(x => App.task_is_active(x)).length
   document.title = `${App.name} (${pending})`
@@ -591,14 +793,27 @@ App.update_title = () => {
 // Update the date of a task
 App.update_date = (task) => {
   task.date = Date.now()
-  let info = DOM.el(`.task_info`, DOM.el(`#task_id_${task.id}`))
-  info.title = App.nice_date(task.date)
+  let el = task.element || DOM.el(`#task_id_${task.id}`)
+
+  if (el) {
+    let info = DOM.el(`.task_info`, el)
+
+    if (info && task.text) {
+      info.title = App.nice_date(task.date)
+    }
+  }
 }
 
-// Bump a task to the top
+// Bump a task to the top of its section
 App.bump_task = (el) => {
+  App.flush_active_input()
   let id = el.dataset.id
   let task = App.get_task_by_id(id)
+
+  if (!task) {
+    return
+  }
+
   App.update_date(task)
   App.sort_tasks()
   App.reorder_tasks()
