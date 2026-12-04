@@ -8,7 +8,9 @@ No accounts, no backend, no build step, and **zero network requests** — everyt
 
 ![Hoff main interface](hoff1.png)
 
-![Hoff remove tasks dialog](hoff2.png)
+![Hoff remove tasks dialog](hoff3.png)
+
+![Hoff info dialog](hoff2.png)
 
 ---
 
