@@ -10,6 +10,10 @@ App.setup_mouse = () => {
     App.remove_tasks_dialog()
   })
 
+  DOM.ev(DOM.el(`#sort_button`), `click`, () => {
+    App.sort_by_content()
+  })
+
   DOM.ev(DOM.el(`#info_button`), `click`, () => {
     App.show_info()
   })

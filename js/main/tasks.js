@@ -421,6 +421,7 @@ App.show_info = () => {
     `• Tasks are saved locally in your browser (no network requests).`,
     `• End a task with "!" to highlight it as important.`,
     `• Hover a task's timestamp to see its exact date.`,
+    `• Sort orders active tasks alphabetically (case insensitive).`,
     ``,
     `Shortcuts`,
     `• Enter — Add a new task`,
@@ -673,6 +674,7 @@ App.toggle_check = (task, done) => {
   App.update_date(task)
   App.check_important(task)
   App.update_title()
+  App.move_to_top(task)
   App.sort_tasks()
   App.reorder_tasks()
 
@@ -683,15 +685,43 @@ App.toggle_check = (task, done) => {
   App.save_tasks()
 }
 
-// Sort tasks based on done state and date
+// Group tasks by done state, keeping the current order within each group
+// The array order is the display order (reversed), so it must not be
+// re-derived from dates, or edits and content sorting would get scrambled
 App.sort_tasks = () => {
-  App.tasks.sort((a, b) => {
-    if (Boolean(b.done) === Boolean(a.done)) {
-      return a.date - b.date
-    }
+  App.tasks.sort((a, b) => Number(b.done) - Number(a.done))
+}
 
-    return Number(b.done) - Number(a.done)
+// Move a task to the end of the array (the top of its section)
+App.move_to_top = (task) => {
+  let index = App.tasks.indexOf(task)
+
+  if (index !== -1) {
+    App.tasks.splice(index, 1)
+    App.tasks.push(task)
+  }
+}
+
+// Sort tasks that are not done by their text (case insensitive)
+// Tasks that share a prefix like "todo: " end up grouped together
+// Empty tasks stay at the top so a fresh task isn't buried
+App.sort_by_content = () => {
+  App.flush_active_input()
+
+  let collator = new Intl.Collator(undefined, {
+    sensitivity: `accent`,
+    numeric: true,
   })
+
+  let done = App.tasks.filter(x => x.done)
+  let empty = App.tasks.filter(x => !x.done && !x.text.trim())
+  let active = App.tasks.filter(x => App.task_is_active(x))
+
+  // Array is displayed reversed, so sort descending to show A-Z top to bottom
+  active.sort((a, b) => collator.compare(b.text.trim(), a.text.trim()))
+  App.tasks = done.concat(active, empty)
+  App.reorder_tasks()
+  App.save_tasks()
 }
 
 // Reorder task elements to match App.tasks
@@ -815,6 +845,7 @@ App.bump_task = (el) => {
   }
 
   App.update_date(task)
+  App.move_to_top(task)
   App.sort_tasks()
   App.reorder_tasks()
   App.update()

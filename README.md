@@ -20,6 +20,7 @@ No accounts, no backend, no build step, and **zero network requests** — everyt
 - **Dismiss on Check** — Checking a task marks it done, dims it cleanly, and moves it below a subtle divider beneath your active tasks. Unchecking brings it right back to the top.
 - **Important Highlighting** — End any active task with `!` to highlight it with an accent border.
 - **Live Multi-Word Filter** — Filter tasks in real time by typing one or more space-separated words. Matches against both task text and relative timestamps (e.g. `hours`, `days`, `empty`).
+- **Sort by Content** — Click **Sort** to order active tasks alphabetically (case insensitive), so tasks sharing a prefix like `todo: ` are grouped together. Done tasks are left as they are.
 - **Bump to Top (`↑`)** — Refresh a task's timestamp and bump it back to the top of its section.
 - **Timestamps & Hover Dates** — Each task displays a live relative time (`Just Now`, `7 minutes ago`, `1.3 days ago`); hover any timestamp to see the exact formatted date and time.
 - **Bulk Remove & Undo** — Open the **Remove** dialog to clear **Done**, **Active**, **Empty**, or **All** tasks (with live counts), or click **Undo** to restore your last removal.
@@ -38,6 +39,7 @@ No accounts, no backend, no build step, and **zero network requests** — everyt
 | Mark task as done / active | Checkbox on the left of each task |
 | Remove a single task | `×` button on the right of each task |
 | Bump task to the top of its section | `↑` button on the right of each task |
+| Sort active tasks alphabetically | **Sort** button |
 | Bulk remove or undo last removal | **Remove** button |
 | Filter tasks | **Filter** box |
 | Clear filter / close dialogs | `Escape` |
