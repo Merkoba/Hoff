@@ -70,7 +70,7 @@ python3 -m http.server 8000
 
 ## Terminal Version (TUI)
 
-A Python + [Textual](https://textual.textualize.io/) port lives in `tui/`, with the same features (add, check, important `!`, filter, sort, bump, bulk remove & undo, timestamps with hover dates, active count in the terminal title).
+A Python + [Textual](https://textual.textualize.io/) port lives in `tui/`, with the same features (add, check, important `!`, filter, sort, bump, bulk remove & undo, timestamps, active count in the footer and terminal title).
 
 ```sh
 ./hoff-tui.sh                      # launcher: uses nix if present, else python3 + textual
@@ -82,6 +82,10 @@ nix develop                        # dev shell, then: python -m hoff_tui
 Without Nix: `pip install ./tui && hoff`.
 
 Tasks are saved to `$XDG_DATA_HOME/hoff/tasks.json` (override with `--file` or `$HOFF_FILE`), using the same JSON format as the web version's `tasks_v2` localStorage key, so you can copy data between them.
+
+If the file is changed by another running instance (or an editor), Hoff reloads it and keeps any edit you were typing. If the file can't be read or isn't valid JSON, Hoff refuses to start instead of replacing it.
+
+Tests for the storage logic: `cd tui && python -m pytest tests` (needs `pytest`).
 
 | Action | Shortcut |
 | :--- | :--- |

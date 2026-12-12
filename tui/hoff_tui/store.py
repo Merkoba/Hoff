@@ -22,7 +22,6 @@ import string
 import tempfile
 import time
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 SECOND = 1000
@@ -81,16 +80,35 @@ def default_path() -> Path:
     return Path(base) / "hoff" / "tasks.json"
 
 
+class LoadError(Exception):
+    """The tasks file exists but can't be used, so it must not be overwritten."""
+
+
 def load_tasks(path: Path) -> list[Task]:
-    """Load and sanitize tasks, like the web version's load_tasks."""
+    """Load and sanitize tasks, like the web version's load_tasks.
+
+    A missing or blank file means no tasks yet. An unreadable or invalid file
+    raises LoadError instead of returning [], because starting with an empty
+    list would save over (and wipe) the user's real tasks.
+    """
 
     try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as e:
+        raise LoadError(f"Can't read {path}: {e}") from e
+
+    if not raw.strip():
         return []
 
+    try:
+        saved = json.loads(raw)
+    except ValueError as e:
+        raise LoadError(f"{path} is not valid JSON: {e}") from e
+
     if not isinstance(saved, list):
-        return []
+        raise LoadError(f"{path} should contain a JSON list of tasks")
 
     tasks: list[Task] = []
     seen: set[str] = set()
@@ -116,8 +134,9 @@ def load_tasks(path: Path) -> list[Task]:
     return tasks
 
 
-def save_tasks(path: Path, tasks: list[Task]) -> None:
-    """Atomically write tasks to disk, ignoring errors like the web version."""
+def save_tasks(path: Path, tasks: list[Task]) -> bool:
+    """Atomically write tasks to disk. Returns False if the write failed."""
+    tmp = None
 
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -125,10 +144,68 @@ def save_tasks(path: Path, tasks: list[Task]) -> None:
 
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump([t.to_dict() for t in tasks], f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
 
         os.replace(tmp, path)
+        return True
     except OSError:
-        pass
+        # Don't leave a half-written temp file next to the tasks file
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+        return False
+
+
+def file_stamp(path: Path) -> tuple[int, int] | None:
+    """Modification time and size of a file, to notice changes made by others."""
+
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+
+    return (st.st_mtime_ns, st.st_size)
+
+
+def restore_removed(current: list[Task], backup: list[Task]) -> list[Task]:
+    """Undo a removal by putting back the backup's tasks that are now missing.
+
+    Unlike restoring the whole snapshot, tasks added or edited after the removal
+    are kept. Each restored task goes back after the task that preceded it in
+    the backup. Empty tasks created since then (like the placeholder added when
+    everything was removed) are dropped, and done/active grouping is kept.
+    """
+
+    current_ids = {t.id for t in current}
+    backup_ids = {t.id for t in backup}
+
+    if backup_ids <= current_ids:
+        return list(current)
+
+    result = [t for t in current if t.id in backup_ids or t.text.strip()]
+
+    for i, task in enumerate(backup):
+        if task.id in current_ids:
+            continue
+
+        index = 0
+        result_ids = [t.id for t in result]
+
+        # Find the nearest earlier backup task that is in the result
+        for prev in reversed(backup[:i]):
+            if prev.id in result_ids:
+                index = result_ids.index(prev.id) + 1
+                break
+
+        result.insert(index, Task(task.id, task.text, task.date, task.done))
+
+    # The list is stored bottom-up, so done tasks come first
+    result.sort(key=lambda t: 0 if t.done else 1)
+    return result
 
 
 def round_half_up(n: float, decimals: int) -> float:
@@ -179,14 +256,6 @@ def timeago(date: int) -> str:
 
     word = unit[0] if n == 1 else unit[1]
     return f"{format_number(n)} {word} ago"
-
-
-def nice_date(date: int) -> str:
-    """Same format as the web's `ddd - dd/mmm/yy - h:MM tt`."""
-    d = datetime.fromtimestamp(date / 1000)
-    hour = d.hour % 12 or 12
-    ampm = "am" if d.hour < 12 else "pm"
-    return f"{d:%a - %d/%b/%y} - {hour}:{d:%M} {ampm}"
 
 
 def info_text(task: Task) -> str:

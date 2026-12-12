@@ -253,8 +253,66 @@ App.get_task_by_id = (id) => {
 }
 
 // Save tasks to local storage without DOM references
+// Warn once if saving fails (private mode, full quota), since edits would be lost
 App.save_tasks = () => {
-  App.save_local_storage(App.ls_tasks, App.clone_tasks(App.tasks))
+  let ok = App.save_local_storage(App.ls_tasks, App.clone_tasks(App.tasks))
+
+  if (!ok && !App.save_failed && !App.popup_open) {
+    App.show_alert(`Tasks could not be saved.\nThe browser's storage may be full or disabled.`)
+  }
+
+  App.save_failed = !ok
+}
+
+// Reload tasks saved by another tab, keeping the focus and any unsaved edit
+App.reload_tasks = () => {
+  let input = App.get_focused_input()
+  let filter_had_focus = App.filter_focused()
+  let edit
+
+  if (input) {
+    let task_el = input.closest(`.task`)
+
+    if (task_el) {
+      edit = {
+        id: task_el.dataset.id,
+        value: input.value,
+        start: input.selectionStart,
+        end: input.selectionEnd,
+      }
+    }
+  }
+
+  App.tasks = App.load_tasks()
+  App.show_tasks()
+  App.update_title()
+
+  if (filter_had_focus) {
+    DOM.el(`#filter`).focus()
+    return
+  }
+
+  if (!edit) {
+    return
+  }
+
+  let task = App.get_task_by_id(edit.id)
+
+  if (!task || !task.element) {
+    return
+  }
+
+  let text = DOM.el(`.task_text`, task.element)
+
+  // Keep what was being typed, on top of the reloaded text
+  if (text.value !== edit.value) {
+    text.value = edit.value
+    App.auto_resize(text)
+    App.update_input(text)
+  }
+
+  text.focus()
+  text.setSelectionRange(edit.start, edit.end)
 }
 
 // Show remove tasks dialog
@@ -758,15 +816,55 @@ App.backup_tasks = () => {
   App.lock_backup()
 }
 
-// Restore tasks from backup
+// Put back removed tasks, keeping anything added or edited since the removal
 App.undo_remove = () => {
   if (App.tasks_backup) {
-    App.tasks = App.clone_tasks(App.tasks_backup)
+    App.tasks = App.restore_removed(App.tasks, App.tasks_backup)
     App.tasks_backup = undefined
     App.save_tasks()
     App.show_tasks()
     App.update_title()
   }
+}
+
+// Merge the backup's missing tasks back into the current list
+// Each restored task goes after the task that preceded it in the backup
+// Empty tasks created since (like the placeholder after removing all) are dropped
+App.restore_removed = (current, backup) => {
+  let current_ids = new Set(current.map(x => x.id))
+  let backup_ids = new Set(backup.map(x => x.id))
+
+  if (backup.every(x => current_ids.has(x.id))) {
+    return current
+  }
+
+  let result = current.filter(x => backup_ids.has(x.id) || x.text.trim())
+
+  for (let i = 0; i < backup.length; i++) {
+    let task = backup[i]
+
+    if (current_ids.has(task.id)) {
+      continue
+    }
+
+    let index = 0
+
+    // Find the nearest earlier backup task that is in the result
+    for (let j = i - 1; j >= 0; j--) {
+      let found = result.findIndex(x => x.id === backup[j].id)
+
+      if (found !== -1) {
+        index = found + 1
+        break
+      }
+    }
+
+    result.splice(index, 0, App.clone_tasks([task])[0])
+  }
+
+  // The array is displayed reversed, so done tasks come first
+  result.sort((a, b) => Number(b.done) - Number(a.done))
+  return result
 }
 
 // Check if a task is important (ends with "!" while active)

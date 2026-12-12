@@ -59,6 +59,13 @@ App.setup_keyboard = () => {
     App.flush_active_input()
   })
 
+  // Another tab saved its tasks: load them so this tab doesn't overwrite them
+  DOM.ev(window, `storage`, (e) => {
+    if ((e.key === App.ls_tasks) || (e.key === null)) {
+      App.reload_tasks()
+    }
+  })
+
   let filter_el = DOM.el(`#filter`)
 
   DOM.ev(filter_el, `input`, () => {
@@ -76,6 +83,11 @@ App.setup_keyboard = () => {
     }
 
     let has_modifier = e.ctrlKey || e.metaKey || e.altKey
+
+    // Enter while an input method is composing text only confirms the text
+    if (e.isComposing || (e.keyCode === 229)) {
+      return
+    }
 
     if (e.key === `Enter`) {
       if (App.filter_focused()) {

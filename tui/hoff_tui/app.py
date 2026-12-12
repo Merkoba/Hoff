@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from textual import events
@@ -124,11 +125,10 @@ class TaskInput(TextArea):
 class RowButton(Static):
     """A small clickable glyph inside a task row."""
 
-    def __init__(self, label: str, kind: str, task_id: str, tooltip: str) -> None:
+    def __init__(self, label: str, kind: str, task_id: str) -> None:
         super().__init__(label, classes=f"row_button {kind}", markup=False)
         self.kind = kind
         self.task_id = task_id
-        self.tooltip = tooltip
 
     def on_click(self, event: events.Click) -> None:
         event.stop()
@@ -140,10 +140,10 @@ class TaskRow(Vertical):
         super().__init__(classes="task")
         self.task_data = task
         self.info = Static("", classes="task_info", markup=False)
-        self.check = RowButton("[ ]", "check", task.id, "Mark as done")
+        self.check = RowButton("[ ]", "check", task.id)
         self.input = TaskInput(task)
-        self.remove_btn = RowButton("×", "remove", task.id, "Remove Task")
-        self.bump_btn = RowButton("↑", "bump", task.id, "Bump Task")
+        self.remove_btn = RowButton("×", "remove", task.id)
+        self.bump_btn = RowButton("↑", "bump", task.id)
 
     def compose(self) -> ComposeResult:
         yield self.info
@@ -164,17 +164,15 @@ class TaskRow(Vertical):
             self.input.focus()
 
     def refresh_info(self) -> None:
-        """Update the relative timestamp and its exact-date tooltip."""
+        """Update the relative timestamp."""
         task = self.task_data
         self.info.update(store.info_text(task))
-        self.info.tooltip = store.nice_date(task.date) if task.text else None
 
     def refresh_state(self) -> None:
         """Sync done/checkbox/important/timestamp visuals with the task data."""
         task = self.task_data
         self.set_class(task.done, "done")
         self.check.update("[x]" if task.done else "[ ]")
-        self.check.tooltip = "Mark as active" if task.done else "Mark as done"
         self.refresh_important()
         self.refresh_info()
 
@@ -275,21 +273,19 @@ class MainScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="top"):
-            yield Button("Add", id="add_button", tooltip="Add new task (Enter)")
-            yield Button("Remove", id="remove_button", tooltip="Remove tasks")
-            yield Button("Sort", id="sort_button", tooltip="Sort active tasks by text")
-            yield Button("Info", id="info_button", tooltip="Information & shortcuts")
+            yield Button("Add", id="add_button")
+            yield Button("Remove", id="remove_button")
+            yield Button("Sort", id="sort_button")
+            yield Button("Info", id="info_button")
+            yield Input(placeholder="Filter", id="filter")
 
-            yield Input(
-                placeholder="Filter",
-                id="filter",
-                tooltip="Filter tasks by text or time (Esc to clear)",
-            )
-
-        yield Static("", id="count")
         yield VerticalScroll(id="tasks")
         yield Static("No matching tasks (click to clear)", id="empty_filter")
-        yield Footer(compact=True)
+
+        # The footer shares its line with the active task count on the right
+        with Horizontal(id="bottom"):
+            yield Footer(compact=True)
+            yield Static("", id="count")
 
     async def on_mount(self) -> None:
         for button in self.query("#top Button"):
@@ -430,12 +426,21 @@ TaskInput, #filter {
     background: $surface-lighten-1;
 }
 
-#count {
-    width: 100%;
-    max-width: 80;
+#bottom {
+    dock: bottom;
     height: 1;
-    margin: 0 1;
-    content-align: center middle;
+    background: $footer-background;
+}
+
+#bottom Footer {
+    dock: none;
+    width: 1fr;
+}
+
+#count {
+    width: auto;
+    height: 1;
+    padding: 0 1;
     color: $foreground 50%;
 }
 
@@ -631,10 +636,13 @@ class HoffApp(App):
     TITLE = NAME
     ENABLE_COMMAND_PALETTE = False
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, tasks: list[Task]) -> None:
         super().__init__()
         self.path = path
-        self.tasks: list[Task] = []
+        self.tasks = tasks
+        self.file_stamp = store.file_stamp(path)
+        self.save_failed = False
+        self.reload_failed = False
         self.rows: dict[str, TaskRow] = {}
         self.first_check = True
         self.tasks_backup: list[Task] | None = None
@@ -653,10 +661,10 @@ class HoffApp(App):
         self.theme = "hoff"
 
     async def start(self) -> None:
-        """Load tasks and build the UI once the main screen is composed."""
-        self.tasks = store.load_tasks(self.path)
+        """Build the UI once the main screen is composed (tasks are already loaded)."""
         await self.show_tasks()
         self.set_interval(20, self.update_infos)
+        self.set_interval(1, self.check_file)
         self.update_title()
 
     async def action_quit(self) -> None:
@@ -688,7 +696,14 @@ class HoffApp(App):
         return self.main.query_one("#filter", Input)
 
     def save_tasks(self) -> None:
-        store.save_tasks(self.path, self.tasks)
+        """Write tasks to disk, warning once if saving starts failing."""
+        ok = store.save_tasks(self.path, self.tasks)
+        self.file_stamp = store.file_stamp(self.path)
+
+        if not ok and not self.save_failed:
+            self.notify(f"Could not save tasks to {self.path}", severity="error", timeout=10)
+
+        self.save_failed = not ok
 
     def get_task(self, task_id: str) -> Task | None:
         for task in self.tasks:
@@ -739,8 +754,11 @@ class HoffApp(App):
             self.filter_input.focus()
 
     # ---- Rendering -------------------------------------------------------
-    async def show_tasks(self) -> None:
-        """Rebuild all rows from self.tasks (web: show_tasks)."""
+    async def show_tasks(self, focus: bool = True) -> None:
+        """Rebuild all rows from self.tasks (web: show_tasks).
+
+        With focus=False the caller decides what to focus afterwards.
+        """
         container = self.container
         await container.remove_children()
         self.rows = {}
@@ -755,7 +773,7 @@ class HoffApp(App):
             await container.mount_all(rows)
 
         self.do_filter()
-        self.check_first()
+        self.check_first(focus)
 
     def reorder_rows(self) -> None:
         """Move existing row widgets to match the order of self.tasks."""
@@ -787,13 +805,14 @@ class HoffApp(App):
             row.refresh_info()
 
     def update_title(self) -> None:
-        """Show the active task count in the count label and terminal title."""
+        """Show the active task count in the footer and terminal title."""
         pending = sum(1 for t in self.tasks if t.is_active)
         title = f"{NAME} ({pending})"
         self.title = title
+        count = f"{pending} task" if pending == 1 else f"{pending} tasks"
 
         try:
-            self.main.query_one("#count", Static).update(title)
+            self.main.query_one("#count", Static).update(count)
         except Exception:
             pass
 
@@ -829,7 +848,7 @@ class HoffApp(App):
         self.update_title()
         self.save_tasks()
 
-    def check_first(self) -> None:
+    def check_first(self, focus: bool = True) -> None:
         """Always keep at least one task; seed welcome tasks on first run."""
 
         if not self.tasks:
@@ -844,7 +863,9 @@ class HoffApp(App):
                 self.add_task(focus=False)
 
         self.first_check = False
-        self.call_after_refresh(self.focus_first)
+
+        if focus:
+            self.call_after_refresh(self.focus_first)
 
     # ---- Editing ---------------------------------------------------------
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
@@ -1098,8 +1119,10 @@ class HoffApp(App):
         self.update_title()
 
     async def undo_remove(self) -> None:
+        """Put back removed tasks, keeping anything added or edited since."""
+
         if self.tasks_backup:
-            self.tasks = store.clone_tasks(self.tasks_backup)
+            self.tasks = store.restore_removed(self.tasks, self.tasks_backup)
             self.tasks_backup = None
             self.save_tasks()
             await self.show_tasks()
@@ -1119,7 +1142,6 @@ class HoffApp(App):
             "",
             f"• Tasks are saved locally in {self.path}",
             '• End a task with "!" to highlight it as important.',
-            "• Hover a task's timestamp to see its exact date.",
             "• Sort orders active tasks alphabetically (case insensitive).",
             "",
             "Shortcuts",
@@ -1137,6 +1159,85 @@ class HoffApp(App):
         ]
 
         self.push_screen(AlertPopup("\n".join(lines)), lambda _: self.focus_first())
+
+    # ---- External changes ------------------------------------------------
+    async def check_file(self) -> None:
+        """Reload when another Hoff instance (or an editor) changed the file.
+
+        Without this, two instances on the same file would keep overwriting
+        each other's changes with their own in-memory list.
+        """
+
+        stamp = store.file_stamp(self.path)
+
+        # Wait until dialogs are closed, the change stays pending until then
+        if stamp == self.file_stamp or isinstance(self.screen, ModalScreen):
+            return
+
+        try:
+            tasks = store.load_tasks(self.path)
+        except store.LoadError as e:
+            # Probably mid-edit in an editor: keep the current list for now
+            if not self.reload_failed:
+                self.notify(str(e), severity="warning", timeout=10)
+
+            self.reload_failed = True
+            return
+
+        self.reload_failed = False
+        self.file_stamp = stamp
+        await self.reload_tasks(tasks)
+
+    async def reload_tasks(self, tasks: list[Task]) -> None:
+        """Replace the task list, keeping the focus and any unsaved edit."""
+        focused = self.focused_widget()
+        filter_had_focus = focused is self.filter_input
+        edit: tuple[str, str, tuple[int, int]] | None = None
+
+        if isinstance(focused, TaskInput):
+            edit = (focused.task_id, focused.text, focused.cursor_location)
+
+        # The pending edit (if any) is re-applied below from the focused input
+        if self.input_timer is not None:
+            self.input_timer.stop()
+            self.input_timer = None
+
+        self.pending_input = None
+        self.tasks = tasks
+        await self.show_tasks(focus=False)
+        self.update_title()
+
+        def restore_focus() -> None:
+            if filter_had_focus:
+                self.filter_input.focus()
+                return
+
+            if edit is None:
+                if focused is not None:
+                    self.focus_first()
+
+                return
+
+            task_id, text, cursor = edit
+            row = self.rows.get(task_id)
+
+            if row is None:
+                self.focus_first()
+                return
+
+            # Keep what was being typed, on top of the reloaded text
+            if row.input.text != text:
+                row.input.load_text(text)
+                self.update_input(row.input)
+
+            try:
+                row.input.cursor_location = cursor
+            except Exception:
+                pass
+
+            self.focus_input_now(row.input)
+
+        self.call_after_refresh(restore_focus)
 
     # ---- Navigation ------------------------------------------------------
     def move_input(self, direction: str) -> None:
@@ -1203,7 +1304,14 @@ def main() -> None:
 
     args = parser.parse_args()
     path = args.file.expanduser() if args.file else store.default_path()
-    HoffApp(path).run()
+
+    # Refuse to start on a broken file rather than replace it with a fresh list
+    try:
+        tasks = store.load_tasks(path)
+    except store.LoadError as e:
+        sys.exit(f"hoff: {e}\nFix or move the file, then start Hoff again.")
+
+    HoffApp(path, tasks).run()
 
 
 if __name__ == "__main__":

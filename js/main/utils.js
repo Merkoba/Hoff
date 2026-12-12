@@ -43,13 +43,14 @@ App.get_local_storage = (ls_name) => {
   }
 }
 
-// Save local storage object
+// Save local storage object, returns false on quota or access errors
 App.save_local_storage = (ls_name, obj) => {
   try {
     localStorage.setItem(ls_name, JSON.stringify(obj))
+    return true
   }
   catch (err) {
-    // Ignore storage quota or access errors
+    return false
   }
 }
 
