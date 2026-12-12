@@ -414,7 +414,7 @@ TaskInput, #filter {
 
 #filter {
     height: 1;
-    width: 16;
+    width: 12;
     border: none;
     padding: 0 1;
     background: $surface;
@@ -422,7 +422,7 @@ TaskInput, #filter {
 }
 
 #filter:focus {
-    width: 22;
+    width: 18;
     background: $surface-lighten-1;
 }
 
@@ -454,6 +454,7 @@ TaskInput, #filter {
 
 .task {
     height: auto;
+    margin-top: 1;
 }
 
 .task.divider {
@@ -463,7 +464,10 @@ TaskInput, #filter {
 
 .task_info {
     height: 1;
-    padding: 0 0 0 5;
+    width: 100%;
+    /* Center over the text input: the checkbox takes 4 cells on the left, ×/↑ take 6 on the right */
+    padding: 0 6 0 4;
+    text-align: center;
     color: $foreground 58%;
 }
 
