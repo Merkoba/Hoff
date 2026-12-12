@@ -1,10 +1,12 @@
 # Hoff
 
-**A minimal, fast, completely offline TODO and quick-note web app.**
+**A minimal, fast, completely offline TODO and quick-note app — in your browser or your terminal.**
 
 Hoff keeps your tasks and reminders as clean, editable text rows right in your browser. Jot down short notes, press `Enter` for the next one, and check items off to dismiss them neatly to the bottom of the list.
 
 No accounts, no backend, no build step, and **zero network requests** — everything stays strictly in your browser's `localStorage`.
+
+Prefer the terminal? Hoff also ships a **TUI version** (Python + Textual) with the same features — run `./hoff-tui.sh`. See [Terminal Version (TUI)](#terminal-version-tui).
 
 ![Hoff main interface](hoff1.png)
 
@@ -66,6 +68,38 @@ python3 -m http.server 8000
 
 ---
 
+## Terminal Version (TUI)
+
+A Python + [Textual](https://textual.textualize.io/) port lives in `tui/`, with the same features (add, check, important `!`, filter, sort, bump, bulk remove & undo, timestamps with hover dates, active count in the terminal title).
+
+```sh
+./hoff-tui.sh                      # launcher: uses nix if present, else python3 + textual
+ln -s "$PWD/hoff-tui.sh" ~/.local/bin/hoff   # optional: run it as `hoff` from anywhere
+nix run github:madprops/hoff      # or, from a checkout: nix run .
+nix develop                        # dev shell, then: python -m hoff_tui
+```
+
+Without Nix: `pip install ./tui && hoff`.
+
+Tasks are saved to `$XDG_DATA_HOME/hoff/tasks.json` (override with `--file` or `$HOFF_FILE`), using the same JSON format as the web version's `tasks_v2` localStorage key, so you can copy data between them.
+
+| Action | Shortcut |
+| :--- | :--- |
+| Add a new task | `Enter` / `Ctrl+N` |
+| Insert a newline | `Shift+Enter`, `Alt+Enter` or `Ctrl+J` |
+| Move between filter and tasks | `↑` / `↓` or `Tab` / `Shift+Tab` |
+| Mark focused task done / active | `Ctrl+T` (or click `[ ]`) |
+| Bump focused task | `Ctrl+B` (or click `↑`) |
+| Remove focused task | `Ctrl+R` (or click `×`) |
+| Remove dialog (bulk / undo) | `Ctrl+G` |
+| Sort active tasks | `Ctrl+O` |
+| Focus filter | `Ctrl+F` |
+| Info | `F1` |
+| Clear filter / close dialogs | `Escape` |
+| Quit | `Ctrl+Q` |
+
+---
+
 ## Storage & Privacy
 
 - All tasks are stored locally in your browser under the `localStorage` key `tasks_v2`.
@@ -88,4 +122,4 @@ npm run lint js/main/*.js
 
 ## License
 
-Hoff is free and open-source software licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for full details.
+Hoff — both the web app and the TUI in `tui/` — is free and open-source software licensed under the **GNU General Public License v3.0** (GPL-3.0-or-later) — see [LICENSE](LICENSE) for full details.

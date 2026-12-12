@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hoff-tui"
+version = "1.2.0"
+description = "Hoff: a minimal, offline TODO and quick-note app for the terminal"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["textual>=1.0"]
+
+[project.scripts]
+hoff = "hoff_tui.app:main"
+
+[tool.setuptools]
+packages = ["hoff_tui"]
