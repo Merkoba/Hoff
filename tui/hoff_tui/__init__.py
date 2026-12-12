@@ -2,4 +2,4 @@
 # Copyright (C) Hoff contributors. See LICENSE at the repository root.
 """Hoff TUI — a terminal version of the Hoff TODO / quick-note app."""
 
-__version__ = "1.2.0"
+__version__ = "1.0.0"

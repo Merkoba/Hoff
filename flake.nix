@@ -12,7 +12,7 @@
       packages = forAllSystems (pkgs: rec {
         hoff = pkgs.python3Packages.buildPythonApplication {
           pname = "hoff-tui";
-          version = "1.2.0";
+          version = "1.0.0";
           pyproject = true;
           src = ./tui;
           build-system = [ pkgs.python3Packages.setuptools ];
