@@ -1,0 +1,25 @@
+---
+FEED '\x00'
+character='\x00'
+Key(key='ctrl+@', character='\x00', name='ctrl_@', is_printable=False)
+FEED '\x1b[32;5u'
+character='\x1b'
+sequence='\x1b['
+sequence='\x1b[3'
+sequence='\x1b[32'
+sequence='\x1b[32;'
+sequence='\x1b[32;5'
+sequence='\x1b[32;5u'
+Key(key='ctrl+space', character=None, name='ctrl_space', is_printable=False)
+FEED '\x1b[27;5;32~'
+character='\x1b'
+sequence='\x1b['
+sequence='\x1b[2'
+sequence='\x1b[27'
+sequence='\x1b[27;'
+sequence='\x1b[27;5'
+sequence='\x1b[27;5;'
+sequence='\x1b[27;5;3'
+sequence='\x1b[27;5;32'
+sequence='\x1b[27;5;32~'
+Key(key='ctrl+space', character=' ', name='ctrl_space', is_printable=True)

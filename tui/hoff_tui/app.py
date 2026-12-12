@@ -256,7 +256,9 @@ class MainScreen(Screen):
     BINDINGS = [
         Binding("ctrl+n", "add_task", "Add", priority=True),
         Binding("enter", "add_task", "Add", show=False),
-        Binding("ctrl+t", "toggle_task", "Done", priority=True),
+        # Terminals without CSI u send Ctrl+Space as NUL (ctrl+@)
+        Binding("ctrl+space", "toggle_task", "Done", priority=True),
+        Binding("ctrl+@", "toggle_task", "Done", show=False, priority=True),
         Binding("ctrl+b", "bump_task", "Bump", priority=True),
         Binding("ctrl+r", "remove_task", "Del", priority=True),
         Binding("ctrl+g", "remove_dialog", "Remove", priority=True),
@@ -1152,7 +1154,7 @@ class HoffApp(App):
             "• Enter / Ctrl+N — Add a new task",
             "• Shift+Enter, Alt+Enter, Ctrl+J — Insert a new line",
             "• ↑ / ↓ or Tab — Move between inputs",
-            "• Ctrl+T — Mark focused task as done / active",
+            "• Ctrl+Space — Mark focused task as done / active",
             "• Ctrl+B — Bump focused task to the top",
             "• Ctrl+R — Remove focused task",
             "• Ctrl+G — Remove tasks dialog (bulk / undo)",

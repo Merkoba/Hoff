@@ -92,7 +92,7 @@ Tests for the storage logic: `cd tui && python -m pytest tests` (needs `pytest`)
 | Add a new task | `Enter` / `Ctrl+N` |
 | Insert a newline | `Shift+Enter`, `Alt+Enter` or `Ctrl+J` |
 | Move between filter and tasks | `↑` / `↓` or `Tab` / `Shift+Tab` |
-| Mark focused task done / active | `Ctrl+T` (or click `[ ]`) |
+| Mark focused task done / active | `Ctrl+Space` (or click `[ ]`) |
 | Bump focused task | `Ctrl+B` (or click `↑`) |
 | Remove focused task | `Ctrl+R` (or click `×`) |
 | Remove dialog (bulk / undo) | `Ctrl+G` |
